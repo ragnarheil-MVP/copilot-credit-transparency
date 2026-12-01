@@ -1,5 +1,5 @@
 'use strict';
-// ===== Daten: Parsing, Normalisierung, Merge, Demo-Generator =====
+// ===== Data: parsing, normalization, merge, demo generator =====
 const num = (v) => { const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const str = (v, d = '') => (v === null || v === undefined || v === '' ? d : String(v));
 
@@ -36,11 +36,11 @@ function normFeature(r) {
   const billed = num(r.BilledCredits), non = num(r.NonBilledCredits);
   return {
     date: day(r.ConsumptionDate), platform: str(r.BillingPlatform, '(n/a)'),
-    envId: str(r.EnvironmentID), env: str(r.EnvironmentName, str(r.EnvironmentID, '(unbekannt)')), envType: str(r.EnvironmentType, '(n/a)'),
-    resId: str(r.ResourceID), agent: str(r.ResourceName, str(r.ResourceID, '(ohne Name)')), resType: str(r.ResourceType, '(n/a)'),
+    envId: str(r.EnvironmentID), env: str(r.EnvironmentName, str(r.EnvironmentID, '(unknown)')), envType: str(r.EnvironmentType, '(n/a)'),
+    resId: str(r.ResourceID), agent: str(r.ResourceName, str(r.ResourceID, '(unnamed)')), resType: str(r.ResourceType, '(n/a)'),
     product: str(r.Product, '(n/a)'), harness: str(r.HarnessType, '(n/a)'), scenario: str(r.ScenarioName, '(n/a)'),
-    feature: str(r.Feature, '(n/a)'), channel: str(r.Channel, '(n/a)'), knowledge: str(r.KnowledgeSources, '(keine)'),
-    tool: str(r.ToolUsed, '(keins)'), model: str(r.LLMModel, '(n/a)'),
+    feature: str(r.Feature, '(n/a)'), channel: str(r.Channel, '(n/a)'), knowledge: str(r.KnowledgeSources, '(none)'),
+    tool: str(r.ToolUsed, '(none)'), model: str(r.LLMModel, '(n/a)'),
     billed, non, total: billed + non,
   };
 }
@@ -48,13 +48,13 @@ function normBilling(r) {
   const cap = num(r.CapacityPackCreditsConsumed), pg = num(r.PayGoConsumedQuantity);
   return {
     date: day(r.BilledDate), platform: str(r.BillingPlatform, '(n/a)'), tenant: str(r.TenantID),
-    envId: str(r.EnvironmentID), env: str(r.EnvironmentName, str(r.EnvironmentID, '(unbekannt)')), envType: str(r.EnvironmentType, '(n/a)'),
-    entitlement: str(r.EntitlementID, '(keine)'), policy: str(r.BillingPolicyId, '(keine)'),
+    envId: str(r.EnvironmentID), env: str(r.EnvironmentName, str(r.EnvironmentID, '(unknown)')), envType: str(r.EnvironmentType, '(n/a)'),
+    entitlement: str(r.EntitlementID, '(none)'), policy: str(r.BillingPolicyId, '(none)'),
     allocated: num(r.AllocatedCapacityPackCredits), cap, paygo: pg, total: cap + pg,
   };
 }
 
-// Tageszeilen werden pro Datum ersetzt (späte Korrekturen innerhalb des 30-Tage-Fensters), Summary-Zeilen komplett.
+// Daily rows are replaced per date (late corrections inside the 30-day window); summary rows are replaced entirely.
 function mergeRows(oldRows, newRows) {
   if (!oldRows.length) return newRows.slice();
   const dated = new Set(newRows.filter((r) => r.date).map((r) => r.date));
@@ -62,44 +62,44 @@ function mergeRows(oldRows, newRows) {
   return oldRows.filter((r) => (r.date ? !dated.has(r.date) : !hasSummary)).concat(newRows);
 }
 
-// ===== Demo-Generator (deterministisch) =====
+// ===== Demo generator (deterministic) =====
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
 function buildDemo(days = 90) {
   const rnd = mulberry32(20261130);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const envs = [
-    { id: 'e1a1b2c3-0001-4000-8000-000000000001', name: 'Contoso Produktion', type: 'Production', alloc: 1000000, policy: 'bp-0001-prod' },
+    { id: 'e1a1b2c3-0001-4000-8000-000000000001', name: 'Contoso Production', type: 'Production', alloc: 1000000, policy: 'bp-0001-prod' },
     { id: 'e1a1b2c3-0002-4000-8000-000000000002', name: 'Contoso Test', type: 'Sandbox', alloc: 36000, policy: '' },
     { id: 'e1a1b2c3-0003-4000-8000-000000000003', name: 'HR Self-Service', type: 'Production', alloc: 280000, policy: 'bp-0002-hr' },
-    { id: 'e1a1b2c3-0004-4000-8000-000000000004', name: 'Vertrieb Entwicklung', type: 'Developer', alloc: 150000, policy: '' },
-    { id: 'e1a1b2c3-0005-4000-8000-000000000005', name: 'Finanzen Produktion', type: 'Production', alloc: 200000, policy: 'bp-0003-fin' },
+    { id: 'e1a1b2c3-0004-4000-8000-000000000004', name: 'Sales Development', type: 'Developer', alloc: 150000, policy: '' },
+    { id: 'e1a1b2c3-0005-4000-8000-000000000005', name: 'Finance Production', type: 'Production', alloc: 200000, policy: 'bp-0003-fin' },
   ];
   const features = {
     'Generative answers': 0.0, 'Classic answers': 1.0, 'Agent flow actions': 0.0, 'Text and generative AI tools (premium)': 0.0,
     'Tenant graph grounding': 0.0, 'Autonomous actions': 0.0, 'Computer use': 0.0, 'Content processing': 0.0,
-  }; // Wert = Anteil nicht abgerechnet
-  const channels = ['Teams', 'Web-Chat', 'Microsoft 365 Copilot', 'SharePoint', 'Telefonie', 'Autonomous', 'Test-Canvas'];
+  }; // value = share that is not billed
+  const channels = ['Teams', 'Web chat', 'Microsoft 365 Copilot', 'SharePoint', 'Telephony', 'Autonomous', 'Test canvas'];
   const models = ['GPT-4.1 mini', 'GPT-4.1', 'GPT-5 Chat', 'GPT-5 Reasoning', 'Claude Sonnet', 'Claude Opus', 'o4-mini'];
-  const knowledge = ['SharePoint: HR-Handbuch', 'SharePoint: Verträge', 'Websites: contoso.com', 'Dataverse: Kunden', 'Graph-Konnektor: ServiceNow', 'Hochgeladene Dateien', '(keine)'];
-  const tools = ['(keins)', 'Outlook senden', 'SAP Bestellung', 'Dataverse lesen', 'Power-Automate-Flow', 'MCP: Jira', 'Prompt-Tool: Zusammenfassung', 'HTTP-Aufruf'];
+  const knowledge = ['SharePoint: HR handbook', 'SharePoint: Contracts', 'Websites: contoso.com', 'Dataverse: Customers', 'Graph connector: ServiceNow', 'Uploaded files', '(none)'];
+  const tools = ['(none)', 'Send Outlook email', 'SAP purchase order', 'Read Dataverse', 'Power Automate flow', 'MCP: Jira', 'Prompt tool: Summary', 'HTTP call'];
   const agents = [
-    ['HR Assistent', 2, 'Copilot Studio', 'Standard', 'HR-Auskunft', 5200, 0.9, 'Teams'],
-    ['Kundenservice Bot', 0, 'Copilot Studio', 'Standard', 'Kundenanfragen', 9800, 0.5, 'Web-Chat'],
-    ['IT Helpdesk', 0, 'Copilot Studio', 'Microsoft Copilot', 'Ticket-Triage', 6100, 1.4, 'Teams'],
-    ['Vertragsprüfer', 0, 'Copilot Studio', 'Microsoft Copilot', 'Dokumentanalyse', 7400, 2.2, 'Autonomous'],
-    ['Rechnungs-Agent', 4, 'Copilot Studio', 'Standard', 'Rechnungseingang', 4300, 0.2, 'Autonomous'],
-    ['Reisekosten Assistent', 4, 'Copilot Studio', 'Standard', 'Spesen', 1500, 0.6, 'Teams'],
-    ['Angebots-Copilot', 3, 'Copilot Studio', 'Microsoft Copilot', 'Angebotserstellung', 2300, 3.0, 'Test-Canvas'],
-    ['Wissens-Suche Intern', 0, 'Copilot Studio', 'Standard', 'Enterprise Search', 8700, 0.4, 'Microsoft 365 Copilot'],
+    ['HR Assistant', 2, 'Copilot Studio', 'Standard', 'HR inquiries', 5200, 0.9, 'Teams'],
+    ['Customer Service Bot', 0, 'Copilot Studio', 'Standard', 'Customer requests', 9800, 0.5, 'Web chat'],
+    ['IT Helpdesk', 0, 'Copilot Studio', 'Microsoft Copilot', 'Ticket triage', 6100, 1.4, 'Teams'],
+    ['Contract Reviewer', 0, 'Copilot Studio', 'Microsoft Copilot', 'Document analysis', 7400, 2.2, 'Autonomous'],
+    ['Invoice Agent', 4, 'Copilot Studio', 'Standard', 'Invoice intake', 4300, 0.2, 'Autonomous'],
+    ['Travel Expense Assistant', 4, 'Copilot Studio', 'Standard', 'Expenses', 1500, 0.6, 'Teams'],
+    ['Quotation Copilot', 3, 'Copilot Studio', 'Microsoft Copilot', 'Quote creation', 2300, 3.0, 'Test canvas'],
+    ['Internal Knowledge Search', 0, 'Copilot Studio', 'Standard', 'Enterprise search', 8700, 0.4, 'Microsoft 365 Copilot'],
     ['Onboarding Buddy', 2, 'Copilot Studio', 'Standard', 'Onboarding', 1900, 1.0, 'Teams'],
-    ['Lieferanten-Portal Bot', 4, 'Copilot Studio', 'Standard', 'Lieferantenanfragen', 2600, 0.7, 'Web-Chat'],
-    ['Sales Research Agent', 3, 'Copilot Studio', 'Microsoft Copilot', 'Marktanalyse', 3100, 2.6, 'Test-Canvas'],
-    ['Test Agent Alpha', 1, 'Copilot Studio', 'Standard', 'Test', 700, 0.0, 'Test-Canvas'],
-    ['Test Agent Beta', 1, 'Copilot Studio', 'Standard', 'Test', 450, 0.0, 'Test-Canvas'],
-    ['Compliance Wächter', 0, 'Copilot Studio', 'Microsoft Copilot', 'Richtlinienprüfung', 3600, 1.8, 'Autonomous'],
-    ['Telefon-Assistent', 0, 'Copilot Studio', 'Standard', 'IVR', 2800, 1.1, 'Telefonie'],
-    ['Daten-Zusammenfasser Flow', 4, 'Power Automate', 'Standard', 'AI Builder', 1700, 0.3, 'Autonomous'],
+    ['Supplier Portal Bot', 4, 'Copilot Studio', 'Standard', 'Supplier requests', 2600, 0.7, 'Web chat'],
+    ['Sales Research Agent', 3, 'Copilot Studio', 'Microsoft Copilot', 'Market analysis', 3100, 2.6, 'Test canvas'],
+    ['Test Agent Alpha', 1, 'Copilot Studio', 'Standard', 'Test', 700, 0.0, 'Test canvas'],
+    ['Test Agent Beta', 1, 'Copilot Studio', 'Standard', 'Test', 450, 0.0, 'Test canvas'],
+    ['Compliance Watchdog', 0, 'Copilot Studio', 'Microsoft Copilot', 'Policy checks', 3600, 1.8, 'Autonomous'],
+    ['Phone Assistant', 0, 'Copilot Studio', 'Standard', 'IVR', 2800, 1.1, 'Telephony'],
+    ['Data Summarizer Flow', 4, 'Power Automate', 'Standard', 'AI Builder', 1700, 0.3, 'Autonomous'],
   ].map((a, i) => {
     const fs = Object.keys(features);
     const combos = Array.from({ length: 2 + Math.floor(rnd() * 4) }, () => ({
@@ -120,9 +120,9 @@ function buildDemo(days = 90) {
       if (k < a.start) return;
       const trend = 1 + (a.growth * k) / days * 0.35;
       let spike = 1;
-      if (a.name === 'Vertragsprüfer' && k === days - 9) spike = 6.5;       // Ausreißer
-      if (a.name === 'Sales Research Agent' && k >= days - 6) spike = 2.8;  // Trendbruch
-      if (a.name === 'Test Agent Beta' && k === days - 3) spike = 14;       // vergessener Testlauf
+      if (a.name === 'Contract Reviewer' && k === days - 9) spike = 6.5;       // outlier
+      if (a.name === 'Sales Research Agent' && k >= days - 6) spike = 2.8;  // trend break
+      if (a.name === 'Test Agent Beta' && k === days - 3) spike = 14;       // forgotten test run
       const cs = a.combos.reduce((s, c) => s + c.w, 0);
       a.combos.forEach((c) => {
         const v = a.base * (c.w / cs) * wk * trend * spike * (0.75 + rnd() * 0.5);
@@ -142,7 +142,7 @@ function buildDemo(days = 90) {
     });
   });
 
-  // Billing-Bericht: Kapazitäts-Pack zuerst, Überlauf -> Pay-as-you-go (nur mit Abrechnungsrichtlinie)
+  // Billing report: capacity pack first, overflow -> pay-as-you-go (only with a billing policy)
   const month = {};
   envs.forEach((e) => {
     dates.forEach((date) => {

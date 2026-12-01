@@ -1,34 +1,34 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-  Lädt die Copilot-Credit-Nutzungsberichte (Power Platform API, Public Preview) herunter und speichert sie
-  im Format, das die App (server.mjs / Datei-Import) direkt versteht.
+  Downloads the Copilot Credit usage reports (Power Platform API, public preview) and saves them
+  in the format the app (server.mjs / file import) understands directly.
 
 .DESCRIPTION
-  Ablauf wie in der Microsoft-Doku: Senden (202) -> per Retry-After abfragen -> Datei herunterladen.
-  Authentifizierung: delegiertes Benutzertoken über die Azure CLI (Rolle: Globaler Administrator,
-  Power-Platform-Administrator oder Dynamics-365-Administrator). Service Principals werden von der API nicht unterstützt.
-  Das Skript enthält keine Mandanten-, Konto- oder Zugangsdaten; Tenant-ID wird als Parameter übergeben.
+  Flow as in the Microsoft docs: submit (202) -> poll using Retry-After -> download the file.
+  Authentication: delegated user token via the Azure CLI (role: Global Administrator,
+  Power Platform Administrator or Dynamics 365 Administrator). Service principals are not supported by the API.
+  The script contains no tenant, account or credential data; the tenant ID is passed as a parameter.
 
 .PARAMETER TenantId
-  Verzeichnis-(Mandanten-)ID. Optional: ohne Angabe wird der Standardmandant der aktuellen az-Anmeldung verwendet.
+  Directory (tenant) ID. Optional: if omitted, the default tenant of the current az sign-in is used.
 .PARAMETER Report
-  FeatureDetailsPerResource, BillingDetailsPerEnvironment oder All (Standard).
+  FeatureDetailsPerResource, BillingDetailsPerEnvironment or All (default).
 .PARAMETER Granularity
-  Daily (Standard) oder Summary.
+  Daily (default) or Summary.
 .PARAMETER StartDate / EndDate
-  Inklusive UTC-Daten (yyyy-MM-dd). Standard: die letzten 30 vollständigen UTC-Tage (Lookback-Grenze der API).
+  Inclusive UTC dates (yyyy-MM-dd). Default: the last 30 complete UTC days (the API lookback limit).
 .PARAMETER OutputDirectory
-  Zielordner, Standard ./data (wird von der App als Historie gelesen).
+  Target folder, default ./data (read by the app as history).
 .PARAMETER ResumeOperationUrl
-  Unveränderte Operation-URL (Location-Header) einer bereits übermittelten Anfrage fortsetzen, ohne neue Übermittlung.
-  Nur mit einem einzelnen -Report verwendbar.
+  Resume an already submitted request using the unchanged operation URL (Location header) without submitting again.
+  Only usable with a single -Report.
 .PARAMETER TimeoutMinutes
-  Maximale Wartezeit je Bericht (Standard 120).
+  Maximum wait time per report (default 120).
 
 .EXAMPLE
-  az login --tenant <Verzeichnis-ID> --allow-no-subscriptions
-  ./Get-CopilotCreditUsage.ps1 -TenantId <Verzeichnis-ID>
+  az login --tenant <directory-id> --allow-no-subscriptions
+  ./Get-CopilotCreditUsage.ps1 -TenantId <directory-id>
 
 .EXAMPLE
   ./Get-CopilotCreditUsage.ps1 -Report FeatureDetailsPerResource -StartDate 2026-11-01 -EndDate 2026-11-15
@@ -51,16 +51,16 @@ $ErrorActionPreference = 'Stop'
 $apiBase = 'https://api.powerplatform.com/copilotstudio/licensing/reports'
 $apiVersion = '2024-10-01'
 $reports = if ($Report -eq 'All') { @('FeatureDetailsPerResource', 'BillingDetailsPerEnvironment') } else { @($Report) }
-if ($ResumeOperationUrl -and $reports.Count -ne 1) { throw '-ResumeOperationUrl erfordert genau einen -Report.' }
-if ($ResumeOperationUrl -and -not [Uri]::IsWellFormedUriString($ResumeOperationUrl, [UriKind]::Absolute)) { throw '-ResumeOperationUrl muss die unveränderte absolute Operation-URL sein.' }
-if ($EndDate -lt $StartDate) { throw 'EndDate liegt vor StartDate.' }
+if ($ResumeOperationUrl -and $reports.Count -ne 1) { throw '-ResumeOperationUrl requires exactly one -Report.' }
+if ($ResumeOperationUrl -and -not [Uri]::IsWellFormedUriString($ResumeOperationUrl, [UriKind]::Absolute)) { throw '-ResumeOperationUrl must be the unchanged absolute operation URL.' }
+if ($EndDate -lt $StartDate) { throw 'EndDate is before StartDate.' }
 
 function Get-AccessToken {
     $azArgs = @('account', 'get-access-token', '--resource', 'https://api.powerplatform.com', '--query', 'accessToken', '-o', 'tsv')
     if ($TenantId) { $azArgs += @('--tenant', $TenantId) }
     $t = & az @azArgs
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($t)) {
-        throw "Kein Token erhalten. Bitte 'az login --tenant <Verzeichnis-ID> --allow-no-subscriptions' ausführen."
+        throw "No token received. Please run 'az login --tenant <directory-id> --allow-no-subscriptions'."
     }
     return $t.Trim()
 }
@@ -75,7 +75,7 @@ function Get-RetryAfter($Response, [string] $Context) {
     $v = Get-Header $Response 'Retry-After'
     $n = 0
     if (-not [int]::TryParse([string]$v, [ref]$n) -or $n -le 0) {
-        throw "$Context lieferte keinen gültigen Retry-After-Header ('$v'). Nicht in enger Schleife abfragen."
+        throw "$Context returned no valid Retry-After header ('$v'). Do not poll in a tight loop."
     }
     return $n
 }
@@ -88,47 +88,47 @@ foreach ($name in $reports) {
     Write-Host "`n=== $name ($Granularity, $StartDate .. $EndDate) ===" -ForegroundColor Cyan
     $headers = @{ Authorization = "Bearer $token" }
 
-    # 1. Senden (oder vorhandene Operation fortsetzen)
+    # 1. Submit (or resume an existing operation)
     if ($ResumeOperationUrl) {
         $operationUrl = $ResumeOperationUrl; $wait = 0
-        Write-Host 'Setze vorhandene Operation fort.'
+        Write-Host 'Resuming existing operation.'
     }
     else {
         $body = @{ startDate = $StartDate; endDate = $EndDate; granularity = $Granularity; format = 'json' } | ConvertTo-Json
         $submit = Invoke-WebRequest -Method Post -Uri "$apiBase/${name}?api-version=$apiVersion" -Headers $headers `
             -ContentType 'application/json' -Body $body -SkipHttpErrorCheck
         if ([int]$submit.StatusCode -eq 429) {
-            throw "Dienstschutz (HTTP 429). Mindestens $(Get-Header $submit 'Retry-After') Sekunden warten, dann erneut ausführen."
+            throw "Service protection (HTTP 429). Wait at least $(Get-Header $submit 'Retry-After') seconds, then run again."
         }
-        if ([int]$submit.StatusCode -ne 202) { throw "Übermittlung fehlgeschlagen: HTTP $([int]$submit.StatusCode) $($submit.Content)" }
+        if ([int]$submit.StatusCode -ne 202) { throw "Submission failed: HTTP $([int]$submit.StatusCode) $($submit.Content)" }
         $operationUrl = Get-Header $submit 'Location'
-        if (-not $operationUrl) { throw 'Antwort enthielt keinen Location-Header.' }
-        $wait = Get-RetryAfter $submit 'Übermittlung'
-        Write-Host "Angenommen. Operation-URL (zum Fortsetzen aufbewahren): $operationUrl"
+        if (-not $operationUrl) { throw 'Response contained no Location header.' }
+        $wait = Get-RetryAfter $submit 'Submission'
+        Write-Host "Accepted. Operation URL (keep it to resume): $operationUrl"
     }
 
-    # 2. Abfragen bis Succeeded/Failed
+    # 2. Poll until Succeeded/Failed
     $deadline = [DateTime]::UtcNow.AddMinutes($TimeoutMinutes)
     do {
-        if ([DateTime]::UtcNow -gt $deadline) { throw "Zeitüberschreitung. Mit -ResumeOperationUrl '$operationUrl' fortsetzen." }
-        if ($wait -gt 0) { Write-Host "Warte $wait s ..."; Start-Sleep -Seconds $wait }
+        if ([DateTime]::UtcNow -gt $deadline) { throw "Timed out. Resume with -ResumeOperationUrl '$operationUrl'." }
+        if ($wait -gt 0) { Write-Host "Waiting $wait s ..."; Start-Sleep -Seconds $wait }
         $poll = Invoke-WebRequest -Method Get -Uri $operationUrl -Headers $headers -SkipHttpErrorCheck
         if ([int]$poll.StatusCode -eq 401) {
             $token = Get-AccessToken; $headers = @{ Authorization = "Bearer $token" }
             $poll = Invoke-WebRequest -Method Get -Uri $operationUrl -Headers $headers -SkipHttpErrorCheck
         }
-        if ([int]$poll.StatusCode -ne 200) { throw "Statusabfrage: HTTP $([int]$poll.StatusCode)" }
+        if ([int]$poll.StatusCode -ne 200) { throw "Status poll: HTTP $([int]$poll.StatusCode)" }
         $op = $poll.Content | ConvertFrom-Json -AsHashtable
         Write-Host "$(Get-Date -Format T)  Status = $($op.status)"
-        if ($op.status -eq 'Running') { $wait = Get-RetryAfter $poll 'Laufende Operation' }
+        if ($op.status -eq 'Running') { $wait = Get-RetryAfter $poll 'Running operation' }
     } while ($op.status -eq 'Running')
 
-    if ($op.status -eq 'Failed') { throw "Berichtserzeugung fehlgeschlagen: $($op.error)" }
-    if ($op.status -ne 'Succeeded' -or [string]::IsNullOrWhiteSpace([string]$op.fileName)) { throw "Unerwarteter Status '$($op.status)' oder fehlender Dateiname." }
+    if ($op.status -eq 'Failed') { throw "Report generation failed: $($op.error)" }
+    if ($op.status -ne 'Succeeded' -or [string]::IsNullOrWhiteSpace([string]$op.fileName)) { throw "Unexpected status '$($op.status)' or missing file name." }
 
-    # 3. Herunterladen (Location unverändert verwenden; PowerShell 7 entpackt gzip automatisch)
+    # 3. Download (use the Location unchanged; PowerShell 7 decompresses gzip automatically)
     $downloadUrl = Get-Header $poll 'Location'
-    if (-not $downloadUrl) { throw 'Succeeded ohne Download-Location.' }
+    if (-not $downloadUrl) { throw 'Succeeded without a download Location.' }
     $download = Invoke-WebRequest -Method Get -Uri $downloadUrl -Headers $headers -SkipHttpErrorCheck
     if ([int]$download.StatusCode -ne 200) { throw "Download: HTTP $([int]$download.StatusCode)" }
     $text = if ($download.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($download.Content) } else { [string]$download.Content }
@@ -140,10 +140,10 @@ foreach ($name in $reports) {
     $file = Join-Path $OutputDirectory "${name}_${Granularity}_${StartDate}_${EndDate}_${stamp}.json"
     @{ report = $name; granularity = $Granularity; startDate = $StartDate; endDate = $EndDate; fetchedAt = [DateTime]::UtcNow.ToString('o'); rows = @($rows) } |
         ConvertTo-Json -Depth 8 -Compress | Set-Content -LiteralPath $file -Encoding utf8NoBOM
-    Write-Host "Gespeichert: $file ($count Zeilen)" -ForegroundColor Green
+    Write-Host "Saved: $file ($count rows)" -ForegroundColor Green
     $saved += $file
 
-    # Kurze Zusammenfassung
+    # Short summary
     if ($count -gt 0 -and $name -eq 'FeatureDetailsPerResource') {
         $rows | Group-Object { $_.ResourceName ?? $_.ResourceID } | ForEach-Object {
             [pscustomobject]@{ Agent = $_.Name; Credits = [math]::Round(($_.Group | ForEach-Object { [double]$_.BilledCredits + [double]$_.NonBilledCredits } | Measure-Object -Sum).Sum, 1) }
@@ -152,4 +152,4 @@ foreach ($name in $reports) {
     $ResumeOperationUrl = $null
 }
 
-Write-Host "`nFertig. Dateien in der App über „Daten laden“ -> Dateien importieren bzw. „Historie vom Server laden“ öffnen." -ForegroundColor Cyan
+Write-Host "`nDone. Open the files in the app via 'Load data' -> import files, or 'Load history from server'." -ForegroundColor Cyan
