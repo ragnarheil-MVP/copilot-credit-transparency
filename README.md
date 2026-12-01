@@ -26,6 +26,33 @@ node server.mjs          # http://127.0.0.1:4173
    Server laden“ baut aus allen Dateien in `data/` einen Verlauf über das 30-Tage-Fenster der API hinaus auf.
    Im Browser wird zusätzlich in IndexedDB gespeichert.
 
+## Get-CopilotCreditUsage.ps1 (ohne Server)
+
+PowerShell-7-Skript, das die Berichte unabhängig von der App herunterlädt (z. B. geplant per Task Scheduler/Cron) und im
+App-Format in `./data` ablegt. Es enthält keine Mandanten-, Konto- oder Zugangsdaten – die Tenant-ID ist ein Parameter, die
+Anmeldung erfolgt delegiert über die Azure CLI.
+
+```powershell
+az login --tenant <Verzeichnis-ID> --allow-no-subscriptions
+./Get-CopilotCreditUsage.ps1 -TenantId <Verzeichnis-ID>                       # beide Berichte, Daily, letzte 30 Tage
+./Get-CopilotCreditUsage.ps1 -Report BillingDetailsPerEnvironment -Granularity Summary
+./Get-CopilotCreditUsage.ps1 -StartDate 2026-11-01 -EndDate 2026-11-15
+./Get-CopilotCreditUsage.ps1 -Report FeatureDetailsPerResource -ResumeOperationUrl '<Location-URL>'   # Operation fortsetzen
+```
+
+| Parameter | Bedeutung |
+| --- | --- |
+| `-TenantId` | Verzeichnis-ID (optional; sonst Standardmandant der `az`-Anmeldung) |
+| `-Report` | `All` (Standard), `FeatureDetailsPerResource`, `BillingDetailsPerEnvironment` |
+| `-Granularity` | `Daily` (Standard) oder `Summary` |
+| `-StartDate` / `-EndDate` | inklusive UTC-Tage; Standard: die letzten 30 vollständigen Tage |
+| `-OutputDirectory` | Zielordner, Standard `./data` |
+| `-ResumeOperationUrl` | bereits übermittelte Operation fortsetzen, ohne neuen Antrag (schont den Dienstschutz) |
+
+Das Skript beachtet `Retry-After`, bricht bei `429` ab statt zu wiederholen und erneuert das Token bei `401`.
+Die erzeugten Dateien kann die App per Import oder über „Historie vom Server laden“ lesen. `data/` ist per `.gitignore`
+von Git ausgeschlossen.
+
 ## Auswertungen
 Übersicht (KPIs, Tagesverlauf, Top-Agents, Agent×Tag-Heatmap, Treemap), Agent-Detail-Drawer, Feature×Modell/Kanal-Matrizen,
 Modell-Kosten und Token-Äquivalent, Kapazität vs. Pay-as-you-go, Anomalie-Erkennung (robuster z-Wert, Trendbruch, neue
